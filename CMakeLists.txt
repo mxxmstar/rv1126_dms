@@ -6,8 +6,23 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# 构建最小示例程序，输出当前目标板和 SDK 工具链信息。
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+   NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^arm(v[0-9].*)?$" OR
+   NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+    message(FATAL_ERROR "请选择 RV1126 工具链：-DCMAKE_TOOLCHAIN_FILE=cmake/rv1126_sdk.cmake")
+endif()
+
+set(MPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mpp")
+add_library(Rockchip::MPP SHARED IMPORTED)
+set_target_properties(Rockchip::MPP PROPERTIES
+    IMPORTED_LOCATION "${MPP_ROOT}/lib/librockchip_mpp.so.1"
+    IMPORTED_SONAME "librockchip_mpp.so.1"
+    INTERFACE_INCLUDE_DIRECTORIES "${MPP_ROOT}/include")
+
 add_executable(rv1126_dms main.cpp)
+target_link_libraries(rv1126_dms PRIVATE Rockchip::MPP)
+# 由板端动态加载器从运行环境查找 MPP 库。
+set_target_properties(rv1126_dms PROPERTIES SKIP_BUILD_RPATH TRUE)
 
 # 将 SDK 信息作为编译定义传入程序，便于在板端确认构建目标。
 target_compile_definitions(rv1126_dms PRIVATE
