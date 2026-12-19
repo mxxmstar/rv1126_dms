@@ -6,6 +6,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(BUILD_TESTS "Build module tests" OFF)
+if(BUILD_TESTS)
+    enable_testing()
+endif()
+
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
    NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^arm(v[0-9].*)?$" OR
    NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -19,8 +24,12 @@ set_target_properties(Rockchip::MPP PROPERTIES
     IMPORTED_SONAME "librockchip_mpp.so.1"
     INTERFACE_INCLUDE_DIRECTORIES "${MPP_ROOT}/include")
 
+add_subdirectory(modules/media/core)
+add_subdirectory(modules/media/capture)
+add_subdirectory(modules/isp)
+
 add_executable(rv1126_dms main.cpp)
-target_link_libraries(rv1126_dms PRIVATE Rockchip::MPP)
+target_link_libraries(rv1126_dms PRIVATE Rockchip::MPP Media::Capture Isp::Controller)
 # 由板端动态加载器从运行环境查找 MPP 库。
 set_target_properties(rv1126_dms PROPERTIES SKIP_BUILD_RPATH TRUE)
 
