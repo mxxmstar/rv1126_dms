@@ -6,6 +6,7 @@
 
 #include <pthread.h>
 
+#include "common/log/logger.h"
 #include "media/capture/v4l2_video_capture.h"
 #include "media/capture/video_capture_session.h"
 #include "isp/isp_controller.h"
@@ -32,6 +33,9 @@ int main()
     sigaddset(&exit_signals, SIGINT);
     sigaddset(&exit_signals, SIGTERM);
     pthread_sigmask(SIG_BLOCK, &exit_signals, nullptr);
+
+    Log::Init("rv1126_dms");
+    LOG_INFO("Starting RV1126 DMS application...");
 
     std::cout << "platform: " << RV1126_SDK_NAME << '\n'
               << "target architecture: ARMv7-A / Cortex-A7 / hard-float" << '\n'

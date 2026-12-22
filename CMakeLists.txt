@@ -24,12 +24,27 @@ set_target_properties(Rockchip::MPP PROPERTIES
     IMPORTED_SONAME "librockchip_mpp.so.1"
     INTERFACE_INCLUDE_DIRECTORIES "${MPP_ROOT}/include")
 
+# 配置 spdlog 构建选项
+set(SPDLOG_BUILD_SHARED OFF CACHE BOOL "Build static spdlog")
+set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "Disable spdlog examples")
+set(SPDLOG_BUILD_TESTS OFF CACHE BOOL "Disable spdlog tests")
+set(SPDLOG_BUILD_BENCH OFF CACHE BOOL "Disable spdlog benchmarks")
+set(SPDLOG_FMT_EXTERNAL OFF CACHE BOOL "Use bundled fmt")
+set(SPDLOG_FMT_EXTERNAL_HO OFF CACHE BOOL "Use bundled fmt")
+set(SPDLOG_USE_STD_FORMAT OFF CACHE BOOL "Use fmt with C++17")
+
+add_subdirectory(third_party/spdlog EXCLUDE_FROM_ALL)
+add_subdirectory(modules/common)
+
 add_subdirectory(modules/media/core)
 add_subdirectory(modules/media/capture)
 add_subdirectory(modules/isp)
 
 add_executable(rv1126_dms main.cpp)
-target_link_libraries(rv1126_dms PRIVATE Rockchip::MPP Media::Capture Isp::Controller)
+target_link_libraries(rv1126_dms PRIVATE Rockchip::MPP 
+                                         Media::Capture 
+                                         Isp::Controller
+                                         Common::Logger)
 # 由板端动态加载器从运行环境查找 MPP 库。
 set_target_properties(rv1126_dms PROPERTIES SKIP_BUILD_RPATH TRUE)
 
