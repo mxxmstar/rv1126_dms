@@ -1,0 +1,43 @@
+spdlog 精简记录
+
+用途：适用于 Linux 目标平台，RV1126 Linux ARM hard-float，GCC 8.3，C++17。
+保留：CMakeLists.txt、LICENSE、include/、src/ 和 CMake 构建所需的 ide.cmake、utils.cmake。
+保留完整的可移植公共头文件和 bundled fmt，避免破坏间接 include 依赖。
+
+删除的完整目录：
+- .github/（4 个文件，9060 字节）
+- bench/（6 个文件，29082 字节）
+- example/（2 个文件，15794 字节）
+- tests/（31 个文件，129040 字节）
+- logos/（2 个文件，15552 字节）
+- scripts/（3 个文件，1353 字节）
+
+删除的根目录辅助文件：
+- .clang-format
+- .clang-tidy
+- .git-blame-ignore-revs
+- .gitattributes
+- .gitignore
+- INSTALL
+- README.md
+- appveyor.yml
+
+删除的 CMake 模板（当前不启用安装、预编译头和 Windows 资源）：
+- cmake/pch.h.in
+- cmake/spdlog.pc.in
+- cmake/spdlogCPack.cmake
+- cmake/spdlogConfig.cmake.in
+- cmake/version.rc.in
+
+删除的 Android / Windows 专用头文件：
+- include/spdlog/details/tcp_client-windows.h
+- include/spdlog/details/udp_client-windows.h
+- include/spdlog/details/windows_include.h
+- include/spdlog/sinks/android_sink.h
+- include/spdlog/sinks/msvc_sink.h
+- include/spdlog/sinks/win_eventlog_sink.h
+- include/spdlog/sinks/wincolor_sink-inl.h
+- include/spdlog/sinks/wincolor_sink.h
+
+保留 src/ 下的 Linux 通用编译单元和全部 portable public headers。
+若以后启用 spdlog 安装、预编译头、Windows 或 Android 构建，需从 spdlog v1.17.0 源码包恢复对应模板或头文件。
