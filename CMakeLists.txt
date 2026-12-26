@@ -38,11 +38,13 @@ add_subdirectory(modules/common)
 
 add_subdirectory(modules/media/core)
 add_subdirectory(modules/media/capture)
+add_subdirectory(modules/media/encoder)
 add_subdirectory(modules/isp)
 
 add_executable(rv1126_dms main.cpp)
 target_link_libraries(rv1126_dms PRIVATE Rockchip::MPP 
                                          Media::Capture 
+                                         Media::Encoder
                                          Isp::Controller
                                          Common::Logger)
 # 由板端动态加载器从运行环境查找 MPP 库。
