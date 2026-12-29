@@ -43,7 +43,7 @@ readelf -d build-rv1126/rv1126_dms | grep NEEDED
 
 主程序的依赖包含 `librkaiq.so` 和 `librockchip_mpp.so.1`。使用当前 DMS31V2 固件时，板端已有对应库。构建自己的 Rootfs 时，这两份运行库及对应的 GC2093 IQ 文件需要纳入镜像。主程序默认使用 `/dev/video19` 采集，通过 `/dev/v4l-subdev3` 查询传感器帧率，IQ 目录为 `/etc/scene_auto/sensor_gc2093`。 [主程序入口](../main.cpp)
 
-把新生成的二进制放到 `192.168.66.82` 挂载的 `/mnt/nfs` 后，可以先只读探测：
+把新生成的二进制放到 `192.168.66.241` 挂载的 `/mnt/nfs` 后，可以先只读探测：
 
 ```bash
 cd /mnt/nfs
@@ -51,3 +51,16 @@ cd /mnt/nfs
 ```
 
 `--probe-only` 可以在 `ipsys`、`alg` 运行时执行。运行 `./isp_probe`、`./video_capture_loop` 或 `./rv1126_dms` 前，需要先释放原应用占用的 ISP 和采集节点，并处理 `wtd.sh` 自动拉起进程的情况。
+
+**4. 运行 DMA-BUF 零拷贝编码**
+
+在板端运行主程序并指定输出文件。按 Ctrl+C 停止，程序会写完剩余 H.264 数据并关闭文件。
+
+```bash
+cd /mnt/nfs
+./rv1126_dms capture.h264
+```
+
+主程序先启动 RKAIQ，再从 `/dev/video19` 请求 1920×1080、30 fps 的 NV12。采集使用 `DmaBufferExport`，通过 `VIDIOC_EXPBUF` 导出驱动分配的缓冲区，再将 fd 直接交给 MPP。V4L2 的队列类型由内核定义为 `V4L2_MEMORY_MMAP`，应用关闭了采集帧的 CPU 映射，原始像素直接从采集设备传给编码器。
+
+NV12 的 Y 和 UV 平面共享一个 fd。MPP 使用实际的 Y 行步长和行数定位 UV，在收到该帧的完整编码数据后归还采集缓冲区。首帧日志会打印 DMA-BUF 容量、Y 行步长和 UV 偏移。当前板的行步长为 1920 字节，UV 偏移为 2073600 字节，导出容量为 3133440 字节。 [主程序入口](../main.cpp)

@@ -359,12 +359,24 @@ bool MppEncoder::drain(std::vector<PacketPtr>& packets, bool eos, int64_t pts, i
             const bool end = mpp_packet_get_eos(output) != 0;
             // 非 partition packet 或 EOS packet 表示一个完整的 access unit
             const bool complete = !mpp_packet_is_partition(output) || mpp_packet_is_eoi(output);
-            const auto size = mpp_packet_get_length(output);
+            auto size = mpp_packet_get_length(output);
             const auto* data = static_cast<const uint8_t*>(mpp_packet_get_pos(output));
+            const auto* packet_data = static_cast<const uint8_t*>(mpp_packet_get_data(output));
+            MppBuffer packet_buffer = mpp_packet_get_buffer(output);
+            // Older MPP can return an EOS-only packet with a stale length and no backing storage.
+            if (end && !data && !packet_data && !packet_buffer) {
+                size = 0;
+            }
             // 防止累积过大，或出现空数据
             if ((size && !data) || size > 32 * 1024 * 1024 - bytes.size()) {
+                LOG_ERROR("Invalid MPP packet: size={}, data={}, eos={}, complete={}, accumulated={}",
+                    size, static_cast<const void*>(data), end, complete, bytes.size());
+                LOG_ERROR("MPP packet storage: data={}, buffer={}, capacity={}",
+                    static_cast<const void*>(packet_data), static_cast<void*>(packet_buffer),
+                    mpp_packet_get_size(output));
                 mpp_packet_deinit(&output);
-                return fail("Invalid or oversized output packet");
+                failed_ = true;
+                return false;
             }
 
             // 拷贝数据到 bytes 中，释放 packet 内存

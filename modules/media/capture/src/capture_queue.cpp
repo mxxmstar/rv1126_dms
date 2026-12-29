@@ -20,6 +20,7 @@ CaptureQueue::CaptureQueue(int fd, unsigned type, CaptureMemoryMode mode, bool m
     if (memory_mode_ == CaptureMemoryMode::DmaBufExport) {
         pool_ = std::make_shared<DmaBufPool>(fd, type, map_dma_to_cpu);
     } else if (memory_mode_ == CaptureMemoryMode::DmaHeapImport) {
+        // DMA Heap 导入模式下，需要指定 DMA Heap 节点
         pool_ = std::make_shared<DmaHeapPool>(DMA_HEAP_NODE, map_dma_to_cpu);
     } else if (memory_mode_ == CaptureMemoryMode::CpuMapping) {
         pool_ = std::make_shared<CpuMappingPool>();
@@ -346,8 +347,13 @@ int CaptureQueue::Retire() noexcept {
     for (auto& state : slots_) {
         state.state = SlotState::Retired;
     }
-    // 取消所有映射
     pool_ = ptrCpuMapping{};
+    if (memory_mode_ == CaptureMemoryMode::DmaBufExport) {
+        // MPP 驱动可能仍持有导出的 DMA-BUF，REQBUFS(0) 会返回 EBUSY。
+        // 调用者随后关闭 V4L2 fd，驱动释放队列，DMA-BUF 按引用计数回收。
+        fd_ = -1;
+        return 0;
+    }
     v4l2_requestbuffers request{};
     request.type = buffer_type_;
     if (memory_mode_ == CaptureMemoryMode::DmaHeapImport) {
