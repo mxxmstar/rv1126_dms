@@ -14,6 +14,7 @@
 #include "media/capture/video_capture_session.h"
 #include "isp/isp_controller.h"
 #include "media/encoder/encoder.h"
+#include "media/vpss/vpss.h"
 #include "media/linux/dmabuffer.h"
 
 #include <rk_mpi.h>
@@ -103,6 +104,19 @@ int main(int argc, char* argv[])
     capture_config.map_dma_to_cpu = false;
     capture_config.frame_interval_device = isp_controller.SensorDevice();
 
+    VpssConfig vpss_config;
+    VpssScaleConfig scale_config;
+    scale_config.output_width_ = 1280;
+    scale_config.output_height_ = 720;
+    vpss_config.scale = scale_config;
+    auto vpss = CreateVpss();
+    std::string vpss_error;
+    if (!vpss->Open(vpss_config, vpss_error)) {
+        LOG_ERROR("VPSS open failed: {}", vpss_error);
+        return 1;
+    }
+    LOG_INFO("VPSS opened successfully.");
+
     auto encoder = CreateEncoder();
     std::ofstream output;
     std::vector<PacketPtr> packets;
@@ -120,32 +134,28 @@ int main(int argc, char* argv[])
 
     VideoCaptureSession session(std::make_unique<V4L2VideoCapture>(capture_config));
     session.SetFrameCallback([&](const CaptureReadResult& result) {
+        if (!result.frame) {
+            throw std::runtime_error("Capture did not return a frame");
+        }
+        std::string process_error;
+        const auto scaled = vpss->Process(result.frame, process_error);
+        if (!scaled) {
+            throw std::runtime_error(process_error);
+        }
+
         if (!encoder_open) {
-            if (!result.frame || !result.frame->dmabuf || result.frame->HasCpuView()) {
-                // throw std::runtime_error("Capture did not deliver an unmapped DMA-BUF frame");
-                LOG_ERROR("Capture did not deliver an unmapped DMA-BUF frame");
-                return;
-            }
-            const auto& storage = *result.frame->dmabuf;
-            if (storage.Fourcc() != kDmaBufFormatNV12 || storage.Objects().size() != 1 ||
-                storage.Objects()[0].modifier != kDmaBufModifierLinear || storage.Planes().size() != 2) {
-                // throw std::runtime_error("MPP requires single-object linear NV12 DMA-BUF");
-                LOG_ERROR("MPP requires single-object linear NV12 DMA-BUF");
-                return;
-            }
-            const auto& y = storage.Planes()[0];
-            const auto& uv = storage.Planes()[1];
-            LOG_INFO("Capture DMA-BUF: fd={}, size={}, Y pitch/rows={}/{}, UV offset={}", storage.Objects()[0].fd->Get(), storage.Objects()[0].size,
-                     y.pitch, y.allocated_rows, uv.offset);
+            const auto& y = scaled->dmabuf->Planes()[0];
+            LOG_INFO("VPSS resized {}x{} to {}x{} NV12", result.frame->Width(), result.frame->Height(),
+                scaled->Width(), scaled->Height());
             const auto info = session.GetVideoInfo();
             if (info.frame_rate.num <= 0 || info.frame_rate.den <= 0) {
                 throw std::runtime_error("Capture reported an invalid frame rate");
             }
             const auto divisor = std::gcd(info.frame_rate.num, info.frame_rate.den);
             VideoEncoderConfig video;
-            video.width = info.width;
-            video.height = info.height;
-            video.pixel_format = info.pixel_format;
+            video.width = scaled->Width();
+            video.height = scaled->Height();
+            video.pixel_format = scaled->PixelFormat();
             video.input_memory = EncoderInputMemory::DmaBuf;
             video.input_stride = static_cast<int>(y.pitch);
             video.input_rows = static_cast<int>(y.allocated_rows);
@@ -154,23 +164,18 @@ int main(int argc, char* argv[])
             EncoderConfig config;
             config.specific = video;
             if (!encoder->Open(config)) {
-                // throw std::runtime_error("Cannot open MPP H.264 encoder");
-                LOG_ERROR("Cannot open MPP H.264 encoder");
-                return;
+                throw std::runtime_error("Cannot open MPP H.264 encoder");
             }
             output.open(output_path, std::ios::binary | std::ios::trunc);
             if (!output) {
-                // throw std::runtime_error(std::string("Cannot open H.264 output: ") + output_path);
-                LOG_ERROR("Cannot open H.264 output: {}", output_path);
-                return;
+                throw std::runtime_error(std::string("Cannot open H.264 output: ") + output_path);
             }
             encoder_open = true;
-            LOG_INFO("Encoding {}x{} NV12 via DMA-BUF at {}/{} fps to {}", video.width, video.height, video.fps_num, video.fps_den, output_path);
+            LOG_INFO("Encoding {}x{} NV12 via DMA-BUF at {}/{} fps to {}",
+                video.width, video.height, video.fps_num, video.fps_den, output_path);
         }
-        if (!encoder->Encode(result.frame, packets)) {
-            // throw std::runtime_error("MPP H.264 encoding failed");
-            LOG_ERROR("MPP H.264 encoding failed");
-            return;
+        if (!encoder->Encode(scaled, packets)) {
+            throw std::runtime_error("MPP H.264 encoding failed");
         }
         writePackets();
     });
@@ -199,6 +204,7 @@ int main(int argc, char* argv[])
     waitForCaptureExit(session, exit_signals);
 
     session.Stop();
+    vpss->Close();
     const bool isp_stopped = isp_controller.Stop(isp_error);
     isp_controller.Reset();
     if (!isp_stopped) {
